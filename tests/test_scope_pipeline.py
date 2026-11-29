@@ -33,6 +33,8 @@ def runtime(monkeypatch):
     class State(MessagesState, total=False):
         portfolio_target: str | None
         linked_pages: list[dict]
+        draft: str | None
+        review_evidence: str
         route: str
         summary: str
         summarized_index: int
@@ -66,6 +68,8 @@ def runtime(monkeypatch):
     answer = Mock()
     answer.invoke.return_value = AIMessage(content="Career response")
     monkeypatch.setattr(graph, "model_with_tools", answer)
+    monkeypatch.setattr(graph, "evidence_model", answer)
+    monkeypatch.setattr(graph, "review_answer", Mock(return_value="release"))
     yield SimpleNamespace(**locals())
     # Isolate graph dependencies between cases.
     for name in ("app.agent.guardrails", "app.agent.graph", "app.agent.tools.web_tools",
@@ -100,5 +104,45 @@ def test_accepted_portfolio_fetches_one_copy_per_link(runtime, monkeypatch):
                            {"configurable": {"validated_scope": "career"}})
     assert fetch.call_args.args[0] == [url, other]
     data = json.loads(r.answer.invoke.call_args.args[0][-1].content)
-    assert data["linked_pages"] == [{"url": url, "content": "My projects"}, {"url": other, "content": None}]
+    from html import unescape
+    assert json.loads(unescape(data["linked_pages"].removeprefix("<evidence>").removesuffix("</evidence>"))) == [{"url": url, "content": "My projects"}, {"url": other, "content": None}]
     r.router.invoke.assert_not_called()
+
+def test_greeting_uses_documented_endpoint(runtime, monkeypatch):
+    import httpx
+    seen = []
+    def serve(request):
+        seen.append(request.url.path)
+        return httpx.Response(200, json={"answers": {"scope": {"type": "choice", "choice": "small_talk",
+            "probabilities": {"small_talk": 1, "clarify": 0, "out_of_scope": 0, "career": 0}}}})
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        monkeypatch.setattr(runtime.guardrails, "_decider_client", lambda: client)
+        assert runtime.guardrails.classify_turn([HumanMessage(content="hiiii")]) == "small_talk"
+    assert seen == ["/api/alpha/decisions"]
+
+
+@pytest.mark.parametrize("verdict", ["release", "withhold", "error"])
+def test_only_reviewed_text_reaches_stream(runtime, monkeypatch, verdict):
+    r = runtime
+    monkeypatch.setattr(r.chat, "classify_turn", lambda messages: "career")
+    review = Mock(side_effect=TimeoutError) if verdict == "error" else Mock(return_value=verdict)
+    monkeypatch.setattr(r.graph, "review_answer", review)
+    response = r.chat.chat_stream(r.chat.ChatRequest(message="List my projects"), {"id": "u"})
+    async def collect():
+        return [json.loads(frame.removeprefix("data: ")) async for frame in response.body_iterator]
+    events = asyncio.run(collect())
+    assert [e["type"] for e in events] == ["meta", "token", "done"]
+    assert (events[1]["content"] == "Career response") == (verdict == "release")
+    review.assert_called_once()
+
+
+def test_revision_is_checked_before_publishing(runtime, monkeypatch):
+    r = runtime
+    monkeypatch.setattr(r.graph, "review_answer", Mock(side_effect=["revise", "release"]))
+    writer = Mock()
+    writer.invoke.return_value = AIMessage(content="Revised answer")
+    monkeypatch.setattr(r.graph, "model", writer)
+    state = r.graph.chatbot.invoke({"messages": [HumanMessage(content="List my projects")]},
+                                   {"configurable": {"validated_scope": "career"}})
+    assert [m.content for m in state["messages"]] == ["List my projects", "Revised answer"]
+    writer.invoke.assert_called_once()

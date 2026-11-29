@@ -25,6 +25,8 @@ class convo(TypedDict, total=False):
     summary: str
     portfolio_target: Optional[str]
     linked_pages: list[dict]
+    draft: Optional[str]
+    review_evidence: str
     route: str
     summarized_index: int
 

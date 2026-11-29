@@ -39,32 +39,15 @@ def chat_stream(req: ChatRequest, current_user: dict = Depends(get_current_user)
                 yield f"data: {json.dumps({'type': 'done', 'thread_id': thread_id})}\n\n"
                 return
             config["configurable"]["validated_scope"] = route
-            for mode, event in chatbot.stream(
+            for event in chatbot.stream(
                 {"messages": [incoming]},
                 config=config,
-                stream_mode=["messages", "updates"],
+                stream_mode="updates",
             ):
-                if mode == "updates":
-                    reply = (event.get("scope_reply") or {}).get("messages", [])
-                    if reply:
-                        yield f"data: {json.dumps({'type': 'token', 'content': reply[0].content})}\n\n"
-                    continue
-                chunk, metadata = event
-                node = (metadata or {}).get("langgraph_node")
-                if node != "Chatnode" or "career_answer" not in metadata.get("tags", []):
-                    continue
-                if isinstance(chunk, (AIMessageChunk, AIMessage)) and chunk.content:
-                    content = chunk.content
-                    if isinstance(content, list):
-                        text = "".join(
-                            b if isinstance(b, str) else b.get("text", "")
-                            for b in content
-                            if isinstance(b, (str, dict))
-                        )
-                    else:
-                        text = str(content)
-                    if text:
-                        yield f"data: {json.dumps({'type': 'token', 'content': text})}\n\n"
+                update = event.get("output_scope_check") or event.get("scope_reply") or {}
+                if update.get("messages"):
+                    text = update["messages"][-1].content
+                    yield f"data: {json.dumps({'type': 'token', 'content': text})}\n\n"
             yield f"data: {json.dumps({'type': 'done', 'thread_id': thread_id})}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
