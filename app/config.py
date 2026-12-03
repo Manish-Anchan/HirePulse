@@ -51,6 +51,7 @@ GEMINI_API = os.getenv("GEMINI_API") or os.getenv("GOOGLE_API_KEY")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 JINA_API_KEY = os.getenv("JINA_API_KEY")
+FIRECRAWL_API_KEY = os.getenv("FIRECRAWL_API_KEY")
 
 # Web Scraping Configuration
 SCRAPE_TIMEOUT_SECONDS = float(os.getenv("SCRAPE_TIMEOUT_SECONDS", "12.0"))
@@ -83,5 +84,5 @@ CORS_ORIGINS = [
 
 # Scope routing and external readers
 DECIDER_MODEL = os.getenv("DECIDER_MODEL") or "perplexity/pplx-decider-flash-v1.3:free"
-ENABLE_JINA_FALLBACK = os.getenv("ENABLE_JINA_FALLBACK", "false").lower() in {"true", "1", "yes"}
+ENABLE_JINA_FALLBACK = os.getenv("ENABLE_JINA_FALLBACK", "true").lower() in {"true", "1", "yes"}
 GITHUB_READ_TOKEN = os.getenv("GITHUB_READ_TOKEN")
